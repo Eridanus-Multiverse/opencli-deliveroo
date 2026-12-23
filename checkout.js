@@ -145,6 +145,9 @@ export const CHECKOUT_READ_JS = `
         .flatMap(s => /^(?:-?£[\\d.,]+\\s*){2,}$/.test(s) ? s.match(/-?£[\\d.,]+/g) : [s]);
       const parts = raw.filter(s => { const i = struck.indexOf(s); if (i < 0) return true; struck.splice(i, 1); return false; });
       const amounts = parts.filter(s => /^-?£[\\d.,]+$/.test(s));
+      // "Add £1.20 to make this a reward order" is an upsell hint with no price to pay. Skip it only when
+      // that sentence is the whole row; any other text or other £ sentence still stops the preview.
+      if (raw.length === 1 && /^Add £[\\d.,]+ to make this a reward order$/i.test(raw[0])) continue;
       if (amounts.length !== 1) {
         if (raw.some(s => /£/.test(s))) parseErrors.push('MONEY_ROW_AMBIGUOUS');
         continue;

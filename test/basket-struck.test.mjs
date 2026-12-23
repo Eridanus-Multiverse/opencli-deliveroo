@@ -37,5 +37,18 @@ test('struck-through original price is ignored, the live price is kept', { skip:
     // Two adjacent unstruck inline prices are split and still rejected.
     await p.setContent(html(row('1x', 'Fixture Mystery Tea', '<span>£5.00</span><span>£4.00</span>')));
     assert.ok((await p.evaluate(CHECKOUT_READ_JS)).parseErrors.includes('MONEY_ROW_AMBIGUOUS'));
+    // Buy-one-get-one: struck original + £0.00 is a normal item row. A row that is only the
+    // reward-order upsell hint is skipped: not a fee, not "other", does not block the preview.
+    await p.setContent(html(row('1x', 'Fixture Free Bun', '<span style="text-decoration:line-through">£3.00</span><span>£0.00</span>') +
+      '<li><div><span>Add £1.20 to make this a reward order</span></div></li>'));
+    const bogo = await p.evaluate(CHECKOUT_READ_JS);
+    assert.deepEqual(bogo.parseErrors, []);
+    assert.deepEqual(bogo.other, []);
+    assert.deepEqual(bogo.items.at(-1), { qty: 1, name: 'Fixture Free Bun', price: '£0.00' });
+    // The hint with anything else in the row, or a different £ sentence, still stops.
+    await p.setContent(html(row('Add £1.20 to make this a reward order', '£1.20')));
+    assert.ok((await p.evaluate(CHECKOUT_READ_JS)).parseErrors.length);
+    await p.setContent(html('<li><div><span>Add £1.20 to unlock a surprise fee</span></div></li>'));
+    assert.ok((await p.evaluate(CHECKOUT_READ_JS)).parseErrors.includes('MONEY_ROW_AMBIGUOUS'));
   } finally { await browser.close(); }
 });
