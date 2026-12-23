@@ -167,7 +167,7 @@ test('arming ignores only an explicit hidden original cost and reports the curre
 
 for (const guard of ['verification', 'auth', 'captcha']) test(`${guard} after payment halts at the first read, no retry`, async () => {
   const code = preview(); const { s, page } = fixture({ afterGuard: guard });
-  await assert.rejects(run(page, confirmArgs(code)));
+  await assert.rejects(run(page, confirmArgs(code)), /Result unknown: the confirm code is consumed/);
   assert.ok(consumed()); assert.equal(s.keys, 2); assert.equal(s.postReads, 1);
 });
 
@@ -179,7 +179,7 @@ test('verification during the payment-area reveal stops before consuming or focu
 
 test('a generic orders list is "unknown", never reported as a new order', async () => {
   const code = preview(); const { s, page } = fixture({ orderList: true });
-  await assert.rejects(run(page, confirmArgs(code)), /no order page appeared/);
+  await assert.rejects(run(page, confirmArgs(code)), /no order page appeared.*Result unknown.*does not prove you were not charged/);
   assert.ok(consumed()); assert.equal(s.keys, 2);
 });
 
@@ -190,7 +190,9 @@ test('pre-dispatch failures keep the code and never pay', async () => {
     ['fresh total drifted past 50p', { readOver: n => n > 1 ? { fees: { subtotal: '£3.20', delivery: '£1.49', service: '£1.20', total: '£5.89' }, payNowText: 'Pay now £5.89', payNowAmount: '£5.89' } : {}, armAmount: '5.89' }, /£0.50/],
   ]) {
     const code = preview(); const { s, page } = fixture(opts);
-    await assert.rejects(run(page, confirmArgs(code)), re, name);
+    const err = await run(page, confirmArgs(code)).then(() => null, e => e);
+    assert.match(err?.message || '', re, name);
+    assert.doesNotMatch(err.message, /Result unknown/, name + ': nothing was sent, so the result is known');
     assert.ok(!consumed(), name); assert.equal(s.keys, 1, name);
   }
 });
@@ -205,7 +207,7 @@ test('code file removed or replaced during arming: claim fails, no payment key',
 
 test('unknown payment dispatch keeps the code consumed and never retries', async () => {
   const code = preview(); const { s, page } = fixture({ payThrows: true });
-  await assert.rejects(run(page, confirmArgs(code)), /outcome unknown/);
+  await assert.rejects(run(page, confirmArgs(code)), /outcome unknown.*Result unknown.*will not press again/);
   assert.ok(consumed()); assert.equal(s.keys, 2); assert.equal(s.postReads, 0);
 });
 

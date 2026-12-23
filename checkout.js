@@ -28,6 +28,10 @@ export const PAYMENT_GUARD_JS = `(() => {
   if (document.querySelector('iframe[src*="3ds" i],iframe[src*="cardinal" i],iframe[title*="authentication" i]')) return 'verification';
   return '';
 })()`;
+// Appended to every failure after the code is claimed and the payment key may have been sent.
+export const RESULT_UNKNOWN = 'Result unknown: the confirm code is consumed and is not given back on failure. ' +
+  'An order may or may not exist, and an error message or a plain orders list does not prove you were not charged. ' +
+  'Check your Deliveroo orders and your payment history before running a new preview. This tool will not press again.';
 function guardPayment(state) {
   if (state?.guard === 'verification') throw new Error('A payment login, 3DS or identity check appeared. Stopped; finish it yourself in the browser. Payment is not retried.');
   guardPage(state);
@@ -476,55 +480,58 @@ cli({
     if (typeof page.cdp !== 'function') throw new Error('Native key channel unavailable; code not consumed, nothing paid.');
     const dispatchStarted = Date.now();
     claimCode({ code });
-    try { await dispatchCheckoutEnter(page); }
-    finally { process.stderr.write('[deliveroo-timing] ' + JSON.stringify({phase:'dispatch',elapsed_ms:Date.now()-dispatchStarted,outcome:'attempted'}) + '\n'); }
+    // From here on, any failure means the result is unknown: the code stays consumed and nothing is retried.
+    try {
+      try { await dispatchCheckoutEnter(page); }
+      finally { process.stderr.write('[deliveroo-timing] ' + JSON.stringify({phase:'dispatch',elapsed_ms:Date.now()-dispatchStarted,outcome:'attempted'}) + '\n'); }
 
-    // Wait for the order page. If it does not come, say so; never press again.
-    let done = null;
-    for (let i = 0; i < 30; i++) {
-      await page.wait(2);
-      done = await page.evaluate(`
-        (() => {
-          const guard = ${PAYMENT_GUARD_JS};
-          if (guard) return { guard };
-          const t = (document.body && document.body.innerText) || '';
-          const m = t.match(/(?:order (?:number|id|ref)[^\\w]{0,4})([A-Z0-9-]{5,})/i);
-          const pathId = (location.href.match(/\\/orders?\\/([A-Za-z0-9-]+)(?:[/?#]|$)/) || [])[1] || '';
-          const orderId = m ? m[1] : pathId;
-          const explicitSuccess = /order (?:confirmed|placed)|thank(?:s| you) for (?:your )?order/i.test(t);
-          return {
-            ordered: !!orderId && (!!pathId || explicitSuccess),
-            orderId,
-            eta: (t.match(/(?:arriv\\w+|estimated)[^\\n]{0,60}/i) || [''])[0].trim(),
-            error: /(went wrong|couldn.t|declined|failed|try again)/i.test(t),
-            wall: /Just a moment|Performing security verification|px-captcha|Press & Hold/i.test(t),
-          };
-        })()
-      `);
-      guardPayment(done);
-      if (done.ordered || done.error || done.wall) break;
-    }
+      // Wait for the order page. If it does not come, say so; never press again.
+      let done = null;
+      for (let i = 0; i < 30; i++) {
+        await page.wait(2);
+        done = await page.evaluate(`
+          (() => {
+            const guard = ${PAYMENT_GUARD_JS};
+            if (guard) return { guard };
+            const t = (document.body && document.body.innerText) || '';
+            const m = t.match(/(?:order (?:number|id|ref)[^\\w]{0,4})([A-Z0-9-]{5,})/i);
+            const pathId = (location.href.match(/\\/orders?\\/([A-Za-z0-9-]+)(?:[/?#]|$)/) || [])[1] || '';
+            const orderId = m ? m[1] : pathId;
+            const explicitSuccess = /order (?:confirmed|placed)|thank(?:s| you) for (?:your )?order/i.test(t);
+            return {
+              ordered: !!orderId && (!!pathId || explicitSuccess),
+              orderId,
+              eta: (t.match(/(?:arriv\\w+|estimated)[^\\n]{0,60}/i) || [''])[0].trim(),
+              error: /(went wrong|couldn.t|declined|failed|try again)/i.test(t),
+              wall: /Just a moment|Performing security verification|px-captcha|Press & Hold/i.test(t),
+            };
+          })()
+        `);
+        guardPayment(done);
+        if (done.ordered || done.error || done.wall) break;
+      }
 
-    if (done && done.wall) {
-      throw new Error(
-        'The payment keypress was sent, then a bot-verification wall appeared. Unknown whether Deliveroo accepted it; not retried. ' +
-        'An order may or may not exist: check your orders on Deliveroo yourself. This tool will not press again.'
-      );
-    }
-    if (!done || !done.ordered) {
-      throw new Error(
-        'Sent one keypress to the payment button (' + armed.text + '), but no order page appeared within ' + (30 * 2) + ' seconds. Not retried. ' +
-        (done && done.error ? 'The page shows an error message. ' : '') +
-        'An order may or may not exist: check your orders on Deliveroo yourself. This tool will not press again.'
-      );
-    }
+      if (done && done.wall) {
+        throw new Error(
+          'The payment keypress was sent, then a bot-verification wall appeared. Unknown whether Deliveroo accepted it; not retried.'
+        );
+      }
+      if (!done || !done.ordered) {
+        throw new Error(
+          'Sent one keypress to the payment button (' + armed.text + '), but no order page appeared within ' + (30 * 2) + ' seconds. Not retried.' +
+          (done && done.error ? ' The page shows an error message.' : '')
+        );
+      }
 
-    return [
-      { field: 'ordered', value: fresh.c.shop, note: 'payment sent; this cannot be undone' },
-      { field: 'order id', value: done.orderId || '(not shown)', note: '' },
-      { field: 'total', value: fmtPence(fresh.totalPence), note: armed.text },
-      { field: 'eta', value: done.eta || '(not shown)', note: '' },
-      { field: 'confirm code', value: 'consumed', note: 'cannot be reused; no screenshots or address receipts are saved' },
-    ];
+      return [
+        { field: 'ordered', value: fresh.c.shop, note: 'payment sent; this cannot be undone' },
+        { field: 'order id', value: done.orderId || '(not shown)', note: '' },
+        { field: 'total', value: fmtPence(fresh.totalPence), note: armed.text },
+        { field: 'eta', value: done.eta || '(not shown)', note: '' },
+        { field: 'confirm code', value: 'consumed', note: 'cannot be reused; no screenshots or address receipts are saved' },
+      ];
+    } catch (e) {
+      throw new Error((e && e.message ? e.message : String(e)) + ' ' + RESULT_UNKNOWN);
+    }
   },
 });
