@@ -206,6 +206,14 @@ Each one: symptom / why / what the code does now.
     Symptom: a 4.8 rating showed as "0.05".
     Why: bare numbers were treated as pence.
     Now: ratings have their own formatter.
+19. **Upsell hint rows in the basket.**
+    Symptom: a checkout was refused with `MONEY_ROW_AMBIGUOUS`.
+    Why: the basket had a row "Add £1.20 to make this a reward order", which contains £ but no price to pay.
+    Now: a row that is exactly that sentence is skipped; with any other text, or any other £ sentence, it still stops. A buy-one-get-one row (struck original plus £0.00) is a normal item.
+20. **Errors after the payment key.**
+    Symptom: a 3DS prompt, a lost session or a failed keypress right after Pay now read like an ordinary error, as if a new preview were safe.
+    Why: by then the code is consumed and the payment may have gone through.
+    Now: every failure after the claim ends with "Result unknown", says the code is not given back, and asks you to check your Deliveroo orders and payment history before a new preview.
 
 ## Development
 
@@ -282,3 +290,5 @@ opencli-deliveroo 是 [opencli](https://github.com/jackwener/opencli) 的一个�
 16. 地址块随加载变化：地图和送达选项文字会混进地址，统一剔除，只比街道名和打码邮编。
 17. 报错泄露位置：错误分支曾原样打印带 12 位 geohash 的链接，现在所有链接只保留 `q`。
 18. 评分被当成钱：4.8 星显示成 0.05，评分改用单独的格式化。
+19. 购物车里的凑单提示行：「Add £1.20 to make this a reward order」带 £ 却没有要付的钱，曾被判成 `MONEY_ROW_AMBIGUOUS` 挡住结账；现在整行恰好是这句才跳过，夹别的字或换成别的带 £ 句子照旧停。买一送一（划线原价加 £0.00）是正常商品行。
+20. 付款按键之后的报错：Pay now 之后出现 3DS、登录掉线或按键失败，过去看着像普通报错；现在确认码一旦消费，任何失败都标明「结果未知」、确认码不退还，请先核 Deliveroo 订单和付款记录再重新预览。

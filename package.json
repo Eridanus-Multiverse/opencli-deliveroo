@@ -1,6 +1,6 @@
 {
   "name": "opencli-deliveroo",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Deliveroo UK adapter for opencli: browse restaurants and menus, manage the basket, and check out with a one-time confirm code.",
   "type": "module",
   "license": "Apache-2.0",
